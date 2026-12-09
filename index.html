@@ -1,0 +1,1053 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>tidsoptimistsolver</title>
+<link href="https://fonts.googleapis.com/css2?family=Anton&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0c0e13;
+    --face: #151921;
+    --ink: #eef1f6;
+    --muted: #7d8699;
+    --tick: #343b4b;
+    --hot: #ff6b4a;
+    --mint: #5ef2c2;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: system-ui, "Segoe UI", sans-serif;
+    overflow-x: hidden;
+  }
+  .stage { width: min(94vw, 500px); text-align: center; padding: 1.5rem 0; }
+
+  header {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    margin-bottom: 1.4rem;
+  }
+  h1 { font-size: .95rem; font-weight: 600; letter-spacing: .02em; margin: 0; }
+  #now { font-family: ui-monospace, Consolas, monospace; font-size: .85rem; color: var(--muted); }
+
+  .q { color: var(--muted); margin: 0 0 1rem; font-size: .95rem; }
+
+  /* ---- dial ---- */
+  #dial {
+    display: block;
+    width: min(76vw, 320px);
+    height: auto;
+    margin: 0 auto;
+    cursor: grab;
+    touch-action: none;
+    outline: none;
+    user-select: none;
+  }
+  #dial:active { cursor: grabbing; }
+  #dial:focus-visible .face { stroke: var(--hot); }
+  .face { fill: url(#faceGrad); stroke: #222836; stroke-width: 1.5; }
+  .tick { stroke: var(--tick); stroke-width: 2; stroke-linecap: round; }
+  .tick.long { stroke: #596275; stroke-width: 3; }
+  .num {
+    fill: #cfc7b4;
+    font-size: 15px;
+    letter-spacing: .04em;
+    text-anchor: middle;
+    dominant-baseline: central;
+    font-family: ui-monospace, Consolas, monospace;
+  }
+  .hand-g { transition: transform .35s cubic-bezier(.3, 1.4, .5, 1); filter: drop-shadow(0 6px 5px rgba(0, 0, 0, .5)); }
+  .hand-g.dragging { transition: none; }
+  .hand-shape { fill: url(#handGrad); }
+  .knob { fill: var(--hot); stroke: var(--ink); stroke-width: 3; }
+  .pin { fill: var(--ink); }
+
+  .readout {
+    margin-top: 1.2rem;
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: 3.2rem;
+    font-weight: 300;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+  }
+  .readout .colon { opacity: .35; margin: 0 .05rem; }
+  #ampm {
+    margin-left: .7rem;
+    padding: .35rem .8rem;
+    font: inherit;
+    font-family: system-ui, sans-serif;
+    font-size: .85rem;
+    font-weight: 600;
+    border-radius: 999px;
+    border: 1px solid #2a3140;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    transition: all .2s ease;
+  }
+  #ampm:hover { color: var(--ink); border-color: var(--muted); }
+
+  .cta {
+    margin-top: 1.6rem;
+    font: inherit;
+    font-size: 1rem;
+    font-weight: 600;
+    padding: .85rem 2.6rem;
+    border-radius: 999px;
+    border: 0;
+    background: var(--hot);
+    color: #16100d;
+    cursor: pointer;
+    transition: transform .15s ease, box-shadow .25s ease;
+  }
+  .cta:hover { transform: translateY(-2px); box-shadow: 0 10px 24px -10px rgba(255, 107, 74, .7); }
+  .cta:active { transform: scale(.97); }
+  .hint { min-height: 1.2em; color: var(--muted); font-size: .85rem; margin: .9rem 0 0; }
+
+  /* ---- running ---- */
+  .ring-wrap { position: relative; width: min(88vw, 440px); margin: 0 auto; }
+  .ring { width: 100%; height: auto; display: block; transform: rotate(-90deg); }
+  .ring .track { fill: none; stroke: #1d2330; stroke-width: 10; }
+  .ring .arc {
+    fill: none;
+    stroke: url(#arcGrad);
+    stroke-width: 10;
+    stroke-linecap: round;
+    transition: stroke-dashoffset 1s linear;
+  }
+  .ring-wrap.hit { animation: hit .6s cubic-bezier(.2, .8, .2, 1); }
+  @keyframes hit {
+    0%   { transform: scale(1); }
+    30%  { transform: scale(1.05); }
+    100% { transform: scale(1); }
+  }
+  .inner {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+  }
+  #clock {
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: clamp(2.8rem, 9vw, 4.6rem);
+    font-weight: 300;
+    font-variant-numeric: tabular-nums;
+  }
+  .done { color: var(--muted); font-size: .85rem; margin-top: .4rem; }
+  .done b { color: var(--ink); font-weight: 600; }
+
+  #msg {
+    min-height: 2.2em;
+    margin-top: 1.6rem;
+    font-size: 1.35rem;
+    font-weight: 600;
+    color: var(--hot);
+  }
+  .pop { animation: pop .5s cubic-bezier(.2, .8, .2, 1); }
+  @keyframes pop {
+    from { opacity: 0; transform: translateY(8px) scale(.96); }
+    to   { opacity: 1; transform: none; }
+  }
+
+  .ghost {
+    margin-top: 1rem;
+    font: inherit;
+    font-size: .85rem;
+    padding: .5rem 1.2rem;
+    border-radius: 999px;
+    border: 1px solid #262c3a;
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+    transition: color .2s, border-color .2s;
+  }
+  .ghost:hover { color: var(--ink); border-color: var(--muted); }
+
+  .confetti {
+    position: fixed;
+    left: 50%;
+    top: 45%;
+    width: 8px;
+    height: 12px;
+    border-radius: 2px;
+    pointer-events: none;
+  }
+  /* ---- lyric front page ---- */
+  .marquee {
+    position: fixed; left: 0; right: 0; top: 4%;
+    overflow: hidden; white-space: nowrap;
+    font-family: Anton, Impact, sans-serif;
+    font-size: clamp(3rem, 11vw, 7rem);
+    line-height: 1;
+    color: rgba(255, 107, 74, .07);
+    pointer-events: none;
+    z-index: 0;
+  }
+  .marquee div { display: inline-block; animation: slide 22s linear infinite; }
+  @keyframes slide { to { transform: translateX(-50%); } }
+
+  .lyric {
+    font-family: Anton, Impact, sans-serif;
+    font-weight: 400;
+    text-transform: uppercase;
+    font-size: clamp(3.2rem, 15vw, 5.8rem);
+    line-height: .92;
+    letter-spacing: .01em;
+    margin: 0 0 .9rem;
+  }
+  .lyric .ln { display: block; }
+  .lyric .w { display: inline-block; animation: wordIn .6s cubic-bezier(.2, .9, .3, 1.3) both; animation-delay: calc(var(--i, 0) * .09s); }
+  .lyric .out { color: transparent; -webkit-text-stroke: 1.5px var(--ink); }
+  .lyric .hot { color: var(--hot); transform: rotate(-3deg); transform-origin: left center; }
+  @keyframes wordIn {
+    from { opacity: 0; transform: translateY(60%) rotate(8deg); }
+    to   { opacity: 1; transform: none; }
+  }
+
+  .karaoke {
+    font-size: .95rem;
+    letter-spacing: .08em;
+    text-transform: lowercase;
+    color: var(--muted);
+    margin: 0 0 1.2rem;
+  }
+  .karaoke span { display: inline-block; color: #4a4439; animation: lit .35s both; animation-delay: calc(var(--i, 0) * .12s + .6s); }
+  @keyframes lit { to { color: var(--ink); } }
+
+  .cta {
+    font-family: Anton, Impact, sans-serif;
+    font-size: 1.3rem;
+    text-transform: uppercase;
+    letter-spacing: .08em;
+    padding: .9rem 3rem;
+  }
+  .cta:hover { animation: wiggle .45s ease; }
+  @keyframes wiggle {
+    25% { transform: translateY(-2px) rotate(-2deg); }
+    75% { transform: translateY(-2px) rotate(2deg); }
+  }
+
+  /* ---- 3D ---- */
+  #running { perspective: 1000px; }
+  .tilt { transform-style: preserve-3d; will-change: transform; }
+  .tilt .ring-wrap { transform-style: preserve-3d; }
+  .ring-wrap .inner { transform: translateZ(40px); }
+  .ring-wrap .layer {
+    position: absolute; inset: 0;
+    width: 100%; height: auto;
+    pointer-events: none;
+    filter: brightness(.5) saturate(.7);
+  }
+  .ring-wrap .layer .track { stroke: #0c0a09 !important; }
+  .ring-wrap .layer .arc { stroke: #5a3e33 !important; animation: none !important; }
+  .ring-wrap .layer .head { display: none; }
+
+  /* ---- music panel ---- */
+  .music {
+    position: fixed; left: 50%; bottom: 18px;
+    transform: translateX(-50%);
+    z-index: 2;
+    display: flex; align-items: center; gap: .6rem;
+    padding: .45rem .95rem;
+    border-radius: 999px;
+    background: rgba(21, 25, 33, .8);
+    border: 1px solid #2a3140;
+    backdrop-filter: blur(8px);
+    font-size: .85rem;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+  .music-label { color: var(--hot); font-size: 1rem; }
+  .music select {
+    background: transparent; color: var(--ink);
+    border: 0; font: inherit; cursor: pointer; outline: none;
+  }
+  .music select option { background: #151921; }
+  #voice { max-width: 170px; text-overflow: ellipsis; }
+  .music input[type="range"] { width: 90px; accent-color: var(--hot); cursor: pointer; }
+
+  [hidden] { display: none !important; }
+
+  /* ---- effects ---- */
+  #bg {
+    position: fixed; inset: 0;
+    width: 100%; height: 100%;
+    pointer-events: none;
+    z-index: 0;
+  }
+  .stage { position: relative; z-index: 1; }
+  .rise { animation: rise .8s cubic-bezier(.2, .8, .2, 1) backwards; }
+  .d1 { animation-delay: .08s; }
+  .d2 { animation-delay: .16s; }
+  .d3 { animation-delay: .24s; }
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(14px); }
+    to   { opacity: 1; transform: none; }
+  }
+  .sweep { fill: url(#sweepGrad); }
+  #head { transform-origin: 120px 120px; transform-box: view-box; transition: transform 1s linear; }
+  .ring-wrap.urgent .arc { stroke: var(--hot); animation: beat 1s ease-in-out infinite; }
+  .ring-wrap.done .arc { stroke: var(--mint); }
+  @keyframes beat { 50% { opacity: .5; } }
+  #msg.big { font-size: 2.1rem; color: var(--mint); letter-spacing: .03em; }
+  .ripple {
+    position: fixed;
+    border-radius: 50%;
+    border: 2px solid var(--hot);
+    pointer-events: none;
+    z-index: 0;
+    transform: translate(-50%, -50%);
+    animation: ripple 1s ease-out forwards;
+  }
+  @keyframes ripple {
+    from { transform: translate(-50%, -50%) scale(.6); opacity: .9; }
+    to   { transform: translate(-50%, -50%) scale(2.4); opacity: 0; }
+  }
+</style>
+</head>
+<body>
+<canvas id="bg"></canvas>
+<div class="marquee" aria-hidden="true"><div>BEAT THE CLOCK ✦ DONE BY ✦ NO MORE LATER ✦ BEAT THE CLOCK ✦ DONE BY ✦ NO MORE LATER ✦</div></div>
+<main class="stage">
+  <header class="rise">
+    <span id="now"></span>
+  </header>
+
+  <section id="setup">
+    <h2 class="lyric" aria-label="When do you need to be done?">
+      <span class="ln"><span class="w">When</span> <span class="w">do</span> <span class="w">you</span></span>
+      <span class="ln out"><span class="w">need</span> <span class="w">to</span></span>
+      <span class="ln hot"><span class="w">be</span> <span class="w">done?</span></span>
+    </h2>
+    <p class="karaoke"><span>turn</span> <span>the</span> <span>dial</span> <span>·</span> <span>we'll</span> <span>count</span> <span>you</span> <span>down</span></p>
+
+    <svg id="dial" viewBox="-160 -160 320 320" tabindex="0" role="slider"
+         aria-label="Deadline time" aria-valuetext="">
+      <defs>
+        <radialGradient id="faceGrad" cx="50%" cy="38%" r="70%">
+          <stop offset="0" stop-color="#2a3040"/>
+          <stop offset="1" stop-color="#0c0f14"/>
+        </radialGradient>
+        <radialGradient id="bezelGrad" cx="40%" cy="30%" r="85%">
+          <stop offset="0" stop-color="#9aa3b6"/>
+          <stop offset=".45" stop-color="#3a404d"/>
+          <stop offset="1" stop-color="#10131a"/>
+        </radialGradient>
+        <radialGradient id="sweepGrad" cx="0" cy="0" r="118" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stop-color="#ff6b4a" stop-opacity=".05"/>
+          <stop offset="1" stop-color="#ff6b4a" stop-opacity=".5"/>
+        </radialGradient>
+        <linearGradient id="handGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#ffc2a8"/>
+          <stop offset="1" stop-color="#ff6b4a"/>
+        </linearGradient>
+        <linearGradient id="glare" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#ffffff" stop-opacity=".16"/>
+          <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+        </linearGradient>
+      </defs>
+      <circle r="156" fill="url(#bezelGrad)"/>
+      <circle class="face" r="146"/>
+      <circle r="146" fill="none" stroke="#000" stroke-opacity=".55" stroke-width="7"/>
+      <path id="sweep" class="sweep" d=""/>
+      <path d="M-140 0 A140 140 0 0 1 140 0 Z" fill="url(#glare)"/>
+      <g id="ticks"></g>
+      <g id="nums"></g>
+      <g id="hand" class="hand-g">
+        <path class="hand-shape" d="M-4.5 8 L0 -116 L4.5 8 Z"/>
+        <circle class="knob" cx="0" cy="-118" r="10"/>
+      </g>
+      <circle r="13" fill="#161a22" stroke="#3a404d" stroke-width="2"/>
+      <circle class="pin" r="6"/>
+    </svg>
+
+    <div class="readout rise d2">
+      <span id="rh">12</span><span class="colon">:</span><span id="rm">00</span>
+      <button id="ampm" type="button">AM</button>
+    </div>
+
+    <button id="start" class="cta rise d3" type="button">Begin</button>
+    <p id="hint" class="hint"></p>
+  </section>
+
+  <section id="running" hidden>
+    <div class="tilt">
+    <div id="ringwrap" class="ring-wrap">
+      <svg class="ring" viewBox="0 0 240 240">
+        <circle class="track" cx="120" cy="120" r="110"/>
+        <defs>
+          <linearGradient id="arcGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#5ef2b8"/>
+            <stop offset="1" stop-color="#ff6b4a"/>
+          </linearGradient>
+        </defs>
+        <circle id="arc" class="arc" cx="120" cy="120" r="110"/>
+        <g id="head" class="head"><circle cx="230" cy="120" r="16" fill="#eef1f6" opacity=".15"/><circle cx="230" cy="120" r="6" fill="#eef1f6"/></g>
+      </svg>
+      <div class="inner">
+        <div id="clock">00:00:00</div>
+        <div class="done">done by <b id="target"></b></div>
+      </div>
+    </div>
+    </div>
+    <div id="msg"></div>
+    <button id="cancel" class="ghost" type="button">Reset</button>
+  </section>
+</main>
+
+<div class="music">
+  <span class="music-label" aria-hidden="true">♪</span>
+  <select id="track" aria-label="Background music">
+    <option value="off">Music off</option>
+    <option value="lofi">Lo-fi drift</option>
+    <option value="synth">Night drive</option>
+    <option value="focus">Focus pulse</option>
+    <option value="ambient">Ambient bloom</option>
+  </select>
+  <select id="voice" aria-label="Reminder voice" title="Reminder voice"></select>
+  <input type="range" id="vol" min="0" max="1" step="0.01" value="0.4" aria-label="Music volume">
+</div>
+
+<script>
+  // Minutes left at which the app speaks. Edit this to change the curve.
+  const CURVE_MINUTES = [40, 20, 10, 5, 3, 1];
+  const KEY = 'tidsoptimistsolver';
+  const RING_C = 2 * Math.PI * 110;
+
+  const $ = id => document.getElementById(id);
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+
+  let state = null;     // { start, deadline, fired: [] }
+  let timer = null;
+  let dial = 0;         // minutes on the 12-hour face, 0..719 (0 = 12:00)
+  let pm = false;
+  let busy = false;
+
+  /* ---------- build the dial ---------- */
+  (function buildDial() {
+    const ticks = $('ticks');
+    for (let i = 0; i < 60; i++) {
+      const l = document.createElementNS(SVG_NS, 'line');
+      const long = i % 5 === 0;
+      l.setAttribute('class', long ? 'tick long' : 'tick');
+      l.setAttribute('x1', 0);
+      l.setAttribute('y1', long ? -124 : -132);
+      l.setAttribute('x2', 0);
+      l.setAttribute('y2', -140);
+      l.setAttribute('transform', `rotate(${i * 6})`);
+      ticks.appendChild(l);
+    }
+    const nums = $('nums');
+    for (let h = 1; h <= 12; h++) {
+      const a = h * 30 * Math.PI / 180;
+      const t = document.createElementNS(SVG_NS, 'text');
+      t.setAttribute('class', 'num');
+      t.setAttribute('x', (Math.sin(a) * 100).toFixed(2));
+      t.setAttribute('y', (-Math.cos(a) * 100).toFixed(2));
+      t.textContent = h;
+      nums.appendChild(t);
+    }
+  })();
+
+  const svg = $('dial');
+  const hand = $('hand');
+
+  function setDial(t) {
+    dial = ((t % 720) + 720) % 720;
+    hand.style.transform = `rotate(${dial / 2}deg)`; // 720 min = 360 deg
+    setSweep(dial);
+    const h = Math.floor(dial / 60);
+    $('rh').textContent = h === 0 ? 12 : h;
+    $('rm').textContent = String(dial % 60).padStart(2, '0');
+    svg.setAttribute('aria-valuetext', `${$('rh').textContent}:${$('rm').textContent} ${pm ? 'PM' : 'AM'}`);
+  }
+
+  function setAmPm(v) {
+    pm = v;
+    $('ampm').textContent = pm ? 'PM' : 'AM';
+  }
+
+  function angleFromPointer(e) {
+    const r = svg.getBoundingClientRect();
+    const x = e.clientX - (r.left + r.width / 2);
+    const y = e.clientY - (r.top + r.height / 2);
+    return (Math.atan2(x, -y) * 180 / Math.PI + 360) % 360;
+  }
+
+  function dragTo(e) {
+    const minutes = Math.round(angleFromPointer(e) * 2 / 5) * 5; // snap to 5 min
+    setDial(minutes);
+  }
+
+  let dragging = false;
+  svg.addEventListener('pointerdown', e => {
+    if (busy) return;
+    dragging = true;
+    hand.classList.add('dragging');
+    svg.setPointerCapture(e.pointerId);
+    dragTo(e);
+  });
+  svg.addEventListener('pointermove', e => { if (dragging) dragTo(e); });
+  const endDrag = () => { dragging = false; hand.classList.remove('dragging'); };
+  svg.addEventListener('pointerup', endDrag);
+  svg.addEventListener('pointercancel', endDrag);
+
+  svg.addEventListener('keydown', e => {
+    if (busy) return;
+    const step = { ArrowRight: 5, ArrowUp: 5, ArrowLeft: -5, ArrowDown: -5 }[e.key];
+    if (step) { e.preventDefault(); setDial(dial + step); }
+  });
+
+  $('ampm').addEventListener('click', () => setAmPm(!pm));
+
+  // Default to the next 5-minute mark.
+  (function initDefault() {
+    const now = new Date();
+    const mins = now.getHours() * 60 + now.getMinutes() + 1;
+    const ahead = Math.ceil(mins / 5) * 5 % 1440;
+    const h24 = Math.floor(ahead / 60);
+    setAmPm(h24 >= 12);
+    setDial((h24 % 12) * 60 + (ahead % 60));
+  })();
+
+  /* ---------- clock + speech ---------- */
+  const fmtClock = d => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const fmtHM = d => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+  function clockTick() { $('now').textContent = fmtClock(new Date()); }
+
+  function fmtCountdown(ms) {
+    const s = Math.max(0, Math.floor(ms / 1000));
+    const h = String(Math.floor(s / 3600)).padStart(2, '0');
+    const m = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
+    const sec = String(s % 60).padStart(2, '0');
+    return `${h}:${m}:${sec}`;
+  }
+
+  const label = ms => {
+    const P = phrases();
+    return ms === 0 ? P.go : P.left(ms / 60000);
+  };
+  const marks = () => [...CURVE_MINUTES.map(m => m * 60000), 0];
+
+  function say(text, ms) {
+    const msg = $('msg');
+    msg.textContent = text;
+    msg.classList.remove('pop');
+    void msg.offsetWidth;
+    msg.classList.add('pop');
+
+    const ring = $('ringwrap');
+    ring.classList.remove('hit');
+    void ring.offsetWidth;
+    ring.classList.add('hit');
+    msg.classList.toggle('big', ms === 0);
+    ripple();
+    if (ms === 0 || ms === 60000) shake();
+
+    if ('speechSynthesis' in window) {
+      speak(text);
+    }
+    if ('Notification' in window && Notification.permission === 'granted') {
+      new Notification('tidsoptimistsolver', { body: text });
+    }
+  }
+
+  function burst() {
+    const colors = ['#ff6b4a', '#5ef2c2', '#ffd166', '#eef1f6'];
+    for (let i = 0; i < 60; i++) {
+      const p = document.createElement('i');
+      p.className = 'confetti';
+      p.style.background = colors[i % colors.length];
+      document.body.appendChild(p);
+      const a = Math.random() * Math.PI * 2;
+      const d = 120 + Math.random() * 260;
+      p.animate([
+        { transform: 'translate(-50%, -50%) rotate(0deg)', opacity: 1 },
+        { transform: `translate(${Math.cos(a) * d}px, ${Math.sin(a) * d + 220}px) rotate(${Math.random() * 720}deg)`, opacity: 0 }
+      ], { duration: 1400 + Math.random() * 700, easing: 'cubic-bezier(.2, .6, .4, 1)' })
+        .onfinish = () => p.remove();
+    }
+  }
+
+  /* ---------- views ---------- */
+  function save() { localStorage.setItem(KEY, JSON.stringify(state)); }
+
+  function showRunning(animateIn) {
+    $('setup').hidden = true;
+    $('running').hidden = false;
+    $('target').textContent = fmtHM(new Date(state.deadline));
+    $('arc').style.strokeDasharray = RING_C;
+    tick();
+    clearInterval(timer);
+    timer = setInterval(tick, 1000);
+    if (animateIn) {
+      $('running').animate([
+        { opacity: 0, transform: 'perspective(1000px) rotateX(-35deg) rotateY(70deg) translateZ(-300px)' },
+        { opacity: 1, transform: 'perspective(1000px) rotateX(0deg) rotateY(0deg) translateZ(0)' }
+      ], { duration: 1000, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+    }
+  }
+
+  function showSetup() {
+    clearInterval(timer);
+    state = null;
+    localStorage.removeItem(KEY);
+    $('running').hidden = true;
+    $('setup').hidden = false;
+    $('msg').textContent = '';
+    $('arc').style.strokeDashoffset = 0;
+    $('ringwrap').classList.remove('urgent', 'done');
+    bgSpeed = 1;
+    // Clear the exit animation (it holds the dial hidden), then fade the dial back in.
+    $('setup').getAnimations().forEach(a => a.cancel());
+    $('setup').animate([
+      { opacity: 0, transform: 'translateY(10px)' },
+      { opacity: 1, transform: 'none' }
+    ], { duration: 400, easing: 'ease-out' });
+  }
+
+  function tick() {
+    if (!state) return;
+    const now = Date.now();
+    const remaining = state.deadline - now;
+    const total = state.deadline - state.start;
+
+    $('clock').textContent = fmtCountdown(remaining);
+    const frac = Math.min(1, Math.max(0, remaining / total));
+    document.querySelectorAll('#ringwrap .arc').forEach(a => { a.style.strokeDashoffset = RING_C * (1 - frac); });
+    $('head').style.transform = `rotate(${frac * 360}deg)`;
+    $('ringwrap').classList.toggle('urgent', remaining > 0 && remaining <= 60000);
+    $('ringwrap').classList.toggle('done', remaining <= 0);
+    bgSpeed = 1 + 6 * (1 - frac);
+
+    const due = marks().filter(m => remaining <= m && !state.fired.includes(m));
+    if (due.length) {
+      state.fired.push(...due);
+      save();
+      say(label(Math.min(...due)), Math.min(...due));
+    }
+
+    if (remaining <= 0) {
+      clearInterval(timer);
+      $('clock').textContent = '00:00:00';
+      document.querySelectorAll('#ringwrap .arc').forEach(a => { a.style.strokeDashoffset = RING_C; });
+      burst();
+    }
+  }
+
+  /* ---------- effects ---------- */
+  // Drifting motes behind the card. They speed up as the deadline nears.
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const bgc = $('bg');
+  const bctx = bgc.getContext('2d');
+  let motes = [];
+  let bgSpeed = 1;
+
+  function sizeBg() {
+    bgc.width = innerWidth;
+    bgc.height = innerHeight;
+    motes = Array.from({ length: 70 }, () => ({
+      x: Math.random() * bgc.width,
+      y: Math.random() * bgc.height,
+      r: Math.random() * 1.6 + 0.4,
+      s: Math.random() * 0.25 + 0.05,
+      a: Math.random() * 0.35 + 0.1
+    }));
+  }
+
+  function bgLoop() {
+    bctx.clearRect(0, 0, bgc.width, bgc.height);
+    bctx.fillStyle = '#ece5d6';
+    for (const m of motes) {
+      m.y -= m.s * bgSpeed;
+      if (m.y < -4) { m.y = bgc.height + 4; m.x = Math.random() * bgc.width; }
+      bctx.globalAlpha = m.a;
+      bctx.beginPath();
+      bctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+      bctx.fill();
+    }
+    bctx.globalAlpha = 1;
+    if (!reduceMotion) requestAnimationFrame(bgLoop);
+  }
+
+  addEventListener('resize', sizeBg);
+  sizeBg();
+  bgLoop();
+
+  // Coral wedge from 12 o'clock to the hand.
+  function setSweep(t) {
+    const deg = t / 2;
+    if (deg < 0.5) { $('sweep').setAttribute('d', ''); return; }
+    const R = 118;
+    const rad = deg * Math.PI / 180;
+    const x = R * Math.sin(rad), y = -R * Math.cos(rad);
+    const large = deg > 180 ? 1 : 0;
+    $('sweep').setAttribute('d',
+      `M0 0 L0 ${-R} A ${R} ${R} 0 ${large} 1 ${x.toFixed(2)} ${y.toFixed(2)} Z`);
+  }
+
+  // Ripple ring from the countdown on each reminder.
+  function ripple() {
+    const rc = $('ringwrap').getBoundingClientRect();
+    const rp = document.createElement('div');
+    rp.className = 'ripple';
+    rp.style.left = (rc.left + rc.width / 2) + 'px';
+    rp.style.top = (rc.top + rc.height / 2) + 'px';
+    rp.style.width = rc.width + 'px';
+    rp.style.height = rc.height + 'px';
+    document.body.appendChild(rp);
+    rp.addEventListener('animationend', () => rp.remove());
+  }
+
+  function shake() {
+    document.querySelector('.stage').animate([
+      { transform: 'translate(0,0)' },
+      { transform: 'translate(-7px,3px)' },
+      { transform: 'translate(6px,-3px)' },
+      { transform: 'translate(-4px,2px)' },
+      { transform: 'translate(0,0)' }
+    ], { duration: 420 });
+  }
+
+  // Lyric-style intro: each word gets an index so they enter one after another.
+  document.querySelectorAll('.lyric .w').forEach((el, i) => el.style.setProperty('--i', i));
+  document.querySelectorAll('.karaoke span').forEach((el, i) => el.style.setProperty('--i', i));
+
+  /* ---------- 3D depth + tilt ---------- */
+  // Stack darker copies of the ring behind it to give the countdown real thickness.
+  function buildDepth() {
+    const wrap = $('ringwrap');
+    const ring = wrap.querySelector('.ring');
+    for (let i = 8; i >= 1; i--) {
+      const L = ring.cloneNode(true);
+      L.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
+      L.querySelectorAll('defs').forEach(el => el.remove());
+      L.classList.add('layer');
+      L.style.transform = `translateZ(${-i * 3}px) rotate(-90deg)`;
+      wrap.insertBefore(L, wrap.firstChild);
+    }
+  }
+  buildDepth();
+
+  // The countdown leans toward the pointer.
+  const tiltEl = document.querySelector('.tilt');
+  let tgtX = 0, tgtY = 0, curX = 0, curY = 0;
+  addEventListener('pointermove', e => {
+    tgtX = (e.clientX / innerWidth - 0.5) * 2;
+    tgtY = (e.clientY / innerHeight - 0.5) * 2;
+  });
+  function tiltLoop(t) {
+    curX += (tgtX - curX) * 0.08;
+    curY += (tgtY - curY) * 0.08;
+    const wob = Math.sin(t / 1400) * 1.5;   // slow idle float
+    tiltEl.style.transform = `rotateX(${-curY * 14 + wob}deg) rotateY(${curX * 18}deg)`;
+    requestAnimationFrame(tiltLoop);
+  }
+  if (!reduceMotion) requestAnimationFrame(tiltLoop);
+
+  /* ---------- background music (synthesised in the browser) ---------- */
+  // Chords are MIDI note numbers. Patterns are 16 sixteenth-note steps per bar.
+  const TRACKS = {
+    lofi: {
+      bpm: 78,
+      chords: [[45, 48, 52, 55], [41, 45, 48, 52], [48, 52, 55, 59], [43, 47, 50, 54]],
+      pad: 'triangle', padGain: 0.05,
+      bass: [1,0,0,0, 0,0,1,0, 0,0,1,0, 0,1,0,0], bassWave: 'sine', bassGain: 0.25,
+      kick: [1,0,0,0, 0,0,1,0, 0,0,1,0, 0,0,0,0],
+      snare: [0,0,0,0, 1,0,0,0, 0,0,0,0, 1,0,0,0],
+      hat: [1,0,1,0, 1,0,1,0, 1,0,1,0, 1,0,1,0], hatGain: 0.05
+    },
+    synth: {
+      bpm: 104,
+      chords: [[38, 45, 50, 53], [46, 50, 53, 57], [41, 48, 53, 57], [36, 48, 52, 55]],
+      pad: 'sawtooth', padGain: 0.018,
+      bass: [1,0,1,0, 1,0,1,0, 1,0,1,0, 1,0,1,0], bassWave: 'sawtooth', bassGain: 0.12,
+      kick: [1,0,0,0, 1,0,0,0, 1,0,0,0, 1,0,0,0],
+      snare: [0,0,0,0, 1,0,0,0, 0,0,0,0, 1,0,0,0],
+      hat: [0,0,1,0, 0,0,1,0, 0,0,1,0, 0,0,1,0], hatGain: 0.08,
+      arp: true, arpWave: 'square', arpGain: 0.025
+    },
+    focus: {
+      bpm: 96,
+      chords: [[33, 40, 45], [33, 40, 45]],
+      pad: 'sine', padGain: 0.035,
+      hat: [1,0,0,0, 1,0,0,0, 1,0,0,0, 1,0,0,0], hatGain: 0.06
+    },
+    ambient: {
+      bpm: 60,
+      chords: [[41, 48, 52, 57], [39, 46, 50, 55]],
+      pad: 'triangle', padGain: 0.045
+    }
+  };
+
+  let actx = null, master = null, noiseBuf = null;
+  let musicTimer = null, musicTrack = null, stepNo = 0, nextTime = 0;
+  let volume = 0.4;
+
+  function ensureAudio() {
+    if (!actx) {
+      actx = new (window.AudioContext || window.webkitAudioContext)();
+      master = actx.createGain();
+      master.gain.value = volume;
+      master.connect(actx.destination);
+      noiseBuf = actx.createBuffer(1, actx.sampleRate * 0.5, actx.sampleRate);
+      const d = noiseBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    if (actx.state === 'suspended') actx.resume();
+  }
+
+  const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
+
+  function tone(type, freq, t, dur, gain) {
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = type;
+    o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(master);
+    o.start(t);
+    o.stop(t + dur + 0.05);
+  }
+
+  function kick(t) {
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.frequency.setValueAtTime(140, t);
+    o.frequency.exponentialRampToValueAtTime(40, t + 0.12);
+    g.gain.setValueAtTime(0.9, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+    o.connect(g).connect(master);
+    o.start(t);
+    o.stop(t + 0.3);
+  }
+
+  function noise(t, type, freq, dur, gain) {
+    const s = actx.createBufferSource(), f = actx.createBiquadFilter(), g = actx.createGain();
+    s.buffer = noiseBuf;
+    f.type = type;
+    f.frequency.value = freq;
+    g.gain.setValueAtTime(gain, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    s.connect(f).connect(g).connect(master);
+    s.start(t, Math.random() * 0.3);
+    s.stop(t + dur + 0.05);
+  }
+
+  function scheduleStep(step, t) {
+    const T = TRACKS[musicTrack];
+    const sixteenth = 60 / T.bpm / 4;
+    const s = step % 16;
+    const bar = Math.floor(step / 16) % T.chords.length;
+    const chord = T.chords[bar];
+
+    if (s === 0) {
+      chord.forEach((m, i) => tone(T.pad, mtof(m), t, sixteenth * 16 * 1.05, T.padGain * (1 - i * 0.12)));
+    }
+    if (T.bass && T.bass[s]) tone(T.bassWave, mtof(chord[0] - 12), t, sixteenth * 1.6, T.bassGain);
+    if (T.kick && T.kick[s]) kick(t);
+    if (T.snare && T.snare[s]) noise(t, 'bandpass', 1800, 0.18, 0.5);
+    if (T.hat && T.hat[s]) noise(t, 'highpass', 7000, 0.05, T.hatGain);
+    if (T.arp && s % 2 === 0) {
+      tone(T.arpWave, mtof(chord[(s / 2) % chord.length] + 12), t, sixteenth * 1.8, T.arpGain);
+    }
+  }
+
+  function pump() {
+    const secPerStep = 60 / TRACKS[musicTrack].bpm / 4;
+    while (nextTime < actx.currentTime + 0.12) {
+      scheduleStep(stepNo, nextTime);
+      nextTime += secPerStep;
+      stepNo++;
+    }
+  }
+
+  function startMusic(name) {
+    stopMusic();
+    if (!TRACKS[name]) return;
+    ensureAudio();
+    musicTrack = name;
+    stepNo = 0;
+    nextTime = actx.currentTime + 0.1;
+    pump();
+    musicTimer = setInterval(pump, 25);
+  }
+
+  function stopMusic() {
+    clearInterval(musicTimer);
+    musicTimer = null;
+    musicTrack = null;
+  }
+
+  const trackSel = $('track');
+  const volEl = $('vol');
+  volume = parseFloat(volEl.value);
+
+  trackSel.addEventListener('change', () => {
+    localStorage.setItem(KEY + '-music', trackSel.value);
+    startMusic(trackSel.value);   // a user action, so audio is allowed to start
+  });
+  volEl.addEventListener('input', () => {
+    volume = parseFloat(volEl.value);
+    if (master) master.gain.setTargetAtTime(volume, actx.currentTime, 0.05);
+  });
+
+  // Restore the last choice. Browsers block audio until the first click, so wait for one.
+  const savedTrack = localStorage.getItem(KEY + '-music');
+  if (savedTrack && TRACKS[savedTrack]) {
+    trackSel.value = savedTrack;
+    document.addEventListener('pointerdown', () => startMusic(trackSel.value), { once: true });
+  }
+
+  /* ---------- reminder voice ---------- */
+  // Pick any voice your browser/OS provides. The choice is remembered.
+  let chosenVoice = localStorage.getItem(KEY + '-voice') || '';
+  const voiceSel = $('voice');
+
+  function voices() {
+    return 'speechSynthesis' in window ? speechSynthesis.getVoices() : [];
+  }
+
+  // Reminder wording for each language. The voice's language picks the set.
+  const PHRASES = {
+    en: { left: n => `You have ${n} min`, go: 'gogogogo!' },
+    es: { left: n => `Te quedan ${n} min`, go: '¡vamos, vamos, vamos!' },
+    fr: { left: n => `Il vous reste ${n} min`, go: 'allez, allez, allez !' },
+    de: { left: n => `Du hast noch ${n} Min`, go: 'los, los, los!' },
+    it: { left: n => `Ti restano ${n} min`, go: 'forza, forza, forza!' },
+    pt: { left: n => `Você tem ${n} min`, go: 'vai, vai, vai!' },
+    ja: { left: n => `残り${n}分`, go: 'ゴーゴーゴーゴー！' },
+    zh: { left: n => `还剩${n}分钟`, go: '冲冲冲！' },
+    ko: { left: n => `${n}분 남았어요`, go: '고고고고!' }
+  };
+
+  function phrases() {
+    const v = voices().find(x => x.voiceURI === chosenVoice);
+    const code = ((v && v.lang) || navigator.language || 'en').slice(0, 2).toLowerCase();
+    return PHRASES[code] || PHRASES.en;
+  }
+
+  // The two voices offered: Google US and Google UK (male).
+  const WANTED = [
+    { re: /Google US English/i, label: 'Google US' },
+    { re: /Google UK English Male/i, label: 'Google UK (male)' }
+  ];
+
+  function fillVoices() {
+    const all = voices();
+    let picks = WANTED
+      .map(w => ({ v: all.find(x => w.re.test(x.name)), label: w.label }))
+      .filter(p => p.v);
+    // If Google voices aren't installed, fall back to any two English voices.
+    if (!picks.length) {
+      picks = all.filter(x => x.lang.startsWith('en')).slice(0, 2)
+        .map(v => ({ v, label: v.name }));
+    }
+    voiceSel.innerHTML = '';
+    if (!picks.length) {
+      voiceSel.innerHTML = '<option value="">Default voice</option>';
+      return;
+    }
+    for (const p of picks) {
+      const o = document.createElement('option');
+      o.value = p.v.voiceURI;
+      o.textContent = p.label;
+      voiceSel.appendChild(o);
+    }
+    if (!picks.some(p => p.v.voiceURI === chosenVoice)) chosenVoice = picks[0].v.voiceURI;
+    voiceSel.value = chosenVoice;
+  }
+
+  function speak(text) {
+    if (!('speechSynthesis' in window)) return;
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    const v = voices().find(x => x.voiceURI === chosenVoice);
+    if (v) { u.voice = v; u.lang = v.lang; }
+    u.rate = 1.05;
+    u.volume = 1;   // full speech volume
+
+    // Duck the music under the voice, then bring it back up when speech ends.
+    const duck = level => { if (actx && master) master.gain.setTargetAtTime(level, actx.currentTime, 0.1); };
+    duck(volume * 0.2);
+    u.onend = u.onerror = () => duck(volume);
+
+    speechSynthesis.speak(u);
+  }
+
+  if ('speechSynthesis' in window) {
+    fillVoices();
+    speechSynthesis.addEventListener('voiceschanged', fillVoices);
+  }
+
+  voiceSel.addEventListener('change', () => {
+    chosenVoice = voiceSel.value;
+    localStorage.setItem(KEY + '-voice', chosenVoice);
+    speak(phrases().left(10));   // preview the new voice and language
+  });
+
+  /* ---------- actions ---------- */
+  $('start').addEventListener('click', () => {
+    if (busy) return;
+    const now = new Date();
+    const h24 = (Math.floor(dial / 60) % 12) + (pm ? 12 : 0);
+    const deadline = new Date(now);
+    deadline.setHours(h24, dial % 60, 0, 0);
+
+    $('hint').textContent = '';
+    if (deadline <= now) {
+      deadline.setDate(deadline.getDate() + 1);
+      $('hint').textContent = 'That time already passed, so it is set for tomorrow.';
+    }
+
+    if ('Notification' in window && Notification.permission === 'default') {
+      Notification.requestPermission();
+    }
+
+    busy = true;
+    state = { start: now.getTime(), deadline: deadline.getTime(), fired: [] };
+    save();
+
+    // Spin the dial three full turns, then reveal the countdown.
+    svg.animate([
+      { transform: 'rotate(0deg)' },
+      { transform: 'rotate(1080deg)' }
+    ], { duration: 1000, easing: 'cubic-bezier(.2, .7, .2, 1)' }).onfinish = () => {
+      // Dial swings away in 3D, then the countdown swings in.
+      const exit = $('setup').animate([
+        { opacity: 1, transform: 'perspective(1000px) rotateY(0deg) translateZ(0)' },
+        { opacity: 0, transform: 'perspective(1000px) rotateY(-75deg) translateZ(-220px)' }
+      ], { duration: 650, easing: 'cubic-bezier(.5, 0, .8, .4)', fill: 'forwards' });
+      exit.onfinish = () => {
+        busy = false;
+        showRunning(true);
+      };
+    };
+  });
+
+  $('cancel').addEventListener('click', showSetup);
+
+  // Resume after a reload.
+  (function init() {
+    clockTick();
+    setInterval(clockTick, 1000);
+    const saved = localStorage.getItem(KEY);
+    if (saved) {
+      state = JSON.parse(saved);
+      showRunning(false);
+    }
+  })();
+</script>
+</body>
+</html>
